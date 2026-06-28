@@ -1,3 +1,5 @@
+import math
+
 class PartialParse(object):
     def __init__(self, sentence):
         """Initializes this partial parse.
@@ -21,6 +23,9 @@ class PartialParse(object):
         self.sentence = sentence
 
         ### START CODE HERE
+        self.stack = ["ROOT"]
+        self.buffer = list(sentence) # Create a copy of the sentence
+        self.dependencies = []
         ### END CODE HERE
 
     def parse_step(self, transition):
@@ -32,6 +37,24 @@ class PartialParse(object):
                         transition.
         """
         ### START CODE HERE
+        if transition == "S":
+            # Move the first word from the buffer to the top of the stack
+            word = self.buffer.pop(0)
+            self.stack.append(word)
+        elif transition == "LA":
+            # The second-to-top item on the stack is the dependent
+            dependent = self.stack.pop(-2)
+            # The top item on the stack is the head
+            head = self.stack[-1]
+            # Add the dependency
+            self.dependencies.append((head, dependent))
+        elif transition == "RA":
+            # The top item on the stack is the dependent
+            dependent = self.stack.pop(-1)
+            # The (new) top item on the stack is the head
+            head = self.stack[-1]
+            # Add the dependency
+            self.dependencies.append((head, dependent))
         ### END CODE HERE
 
     def parse(self, transitions):
@@ -69,6 +92,32 @@ def minibatch_parse(sentences, model, device, batch_size):
     dependencies = None
 
     ### START CODE HERE
+    # Initialize a PartialParse object for each sentence
+    partial_parses = [PartialParse(s) for s in sentences]
+    
+    # Keep track of parses that are not yet complete
+    unfinished_parses = list(partial_parses)
+
+    while len(unfinished_parses) > 0:
+        # Create a minibatch of the current unfinished parses
+        minibatch = unfinished_parses[:batch_size]
+        
+        # Predict the next transition for each parse in the minibatch
+        transitions = model.predict(minibatch, device)
+        
+        # Apply the predicted transition to each parse
+        # Iterate backwards to safely remove finished items
+        for i in range(len(minibatch) - 1, -1, -1):
+            parse = minibatch[i]
+            trans = transitions[i]
+            parse.parse_step(trans)
+            
+            # If a parse is finished (empty buffer, only ROOT on stack), remove it
+            if len(parse.buffer) == 0 and len(parse.stack) == 1:
+                unfinished_parses.pop(i)
+
+    # Collect the dependencies from all the original (now finished) parses
+    dependencies = [p.dependencies for p in partial_parses]
     ### END CODE HERE
 
     return dependencies
